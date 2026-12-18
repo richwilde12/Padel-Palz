@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -107,7 +107,10 @@ input:focus,select:focus{border-color:var(--accent)}
 .seg button{flex:1;border:0;background:var(--bg);padding:10px 6px;font-weight:600;cursor:pointer;color:var(--muted)}
 .seg button.on{background:var(--accent-soft);color:var(--accent)}
 .seg.big button{padding:12px 6px}
-.seg.fmt button{padding:10px 4px;font-size:14px;line-height:1.2}
+.seg.fmt{display:grid;grid-template-columns:1fr 1fr}
+.seg.fmt button{padding:10px 4px;font-size:14px;line-height:1.2;border-bottom:1px solid var(--line)}
+.seg.fmt button:nth-child(odd){border-right:1px solid var(--line)}
+.seg.fmt button:nth-last-child(-n+2){border-bottom:0}
 .seg.fmt button small{font-size:10.5px}
 .seg.big button small{display:block;font-weight:500;font-size:11px;margin-top:2px;opacity:.85}
 .btn{display:block;width:100%;border:0;border-radius:12px;padding:14px;font-weight:700;cursor:pointer;background:var(--accent);color:var(--accent-ink);font-size:15px}
@@ -411,7 +414,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   function sanitize(v){
     v = obj(v) || {};
     var o = {v:2};
-    o.mode = ["americano","rotating","teams"].indexOf(v.mode)>=0 ? v.mode : DEFAULT.mode;
+    o.mode = ["americano","rotating","teams","singles"].indexOf(v.mode)>=0 ? v.mode : DEFAULT.mode;
     o.name = str(v.name,60) || DEFAULT.name;
     o.scoring = v.scoring==="sets" ? "sets" : "games";
     o.deuce = v.deuce==="golden" ? "golden" : "advantage";
@@ -433,7 +436,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       var tt = {id:id, name: str(t.name,40)}; if (t.out) tt.out = true; return tt;
     }).filter(Boolean).slice(0, 200);
     if (!o.started) o.teams = o.teams.filter(function(t){ return t.name.trim(); });
-    var mids = Object.create(null), ind = o.mode!=="teams";
+    var mids = Object.create(null), ind = o.mode==="americano" || o.mode==="rotating";   // pairs of players vs one id per side
     var ms = Array.isArray(v.matches) ? v.matches : Object.keys(obj(v.matches)||{}).map(function(k){ return v.matches[k]; });
     o.matches = ms.map(function(m){
       m = obj(m); if (!m) return null;
@@ -456,7 +459,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
     var ss = (h && Array.isArray(h.sessions) ? h.sessions : []).map(function(x){
       x = obj(x); if (!x) return null;
       var id = str(x.id,24) || uid("s"); if (seen[id]) return null; seen[id]=1;
-      var mode = ["americano","rotating","teams"].indexOf(x.mode)>=0 ? x.mode : "americano";
+      var mode = ["americano","rotating","teams","singles"].indexOf(x.mode)>=0 ? x.mode : "americano";
       var pts = obj(x.pts) || {};
       return {id:id, at:int(x.at,0,1e15,0), date: /^\d{4}-\d{2}-\d{2}$/.test(String(x.date)) ? String(x.date) : todayISO(), name: str(x.name,60) || "Session", mode:mode,
         ppm:int(x.ppm,0,99,24), rankBy: x.rankBy==="avg"?"avg":(mode==="americano"?"total":"points"),
@@ -521,7 +524,9 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   function AM(){ return S.mode==="americano"; }            // rally-point scoring
   function ROT(){ return S.mode==="rotating"; }            // rotating partners, standard padel scoring
   function IND(){ return AM() || ROT(); }                  // individual players, partners rotate
-  function modeLabel(m){ return ({americano:"Americano", rotating:"Rotating pairs", teams:"Fixed pairs"})[m||S.mode] || ""; }
+  function SGL(){ return S.mode==="singles"; }             // one against one, standard padel scoring
+  function PL(){ return IND() || SGL(); }                  // picked as individual players (not pairs)
+  function modeLabel(m){ return ({americano:"Americano", rotating:"Rotating pairs", teams:"Fixed pairs", singles:"Singles"})[m||S.mode] || ""; }
   function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
   function team(id){for(var i=0;i<S.teams.length;i++) if(S.teams[i].id===id) return S.teams[i]; return null;}
   function tname(id){var t=team(id); return t ? (t.name||"Unnamed") : "?";}
@@ -739,7 +744,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   function sheetSummary(){
     var courts = Math.max(1, S.courts|0), byR = {};
     S.matches.forEach(function(m){ (byR[m.r]=byR[m.r]||[]).push(m); });
-    var results = [["Round","Court", IND()?"Pair A":"Team A", IND()?"Pair B":"Team B","Score A","Score B","Status"]];
+    var results = [["Round","Court", IND()?"Pair A":SGL()?"Player A":"Team A", IND()?"Pair B":SGL()?"Player B":"Team B","Score A","Score B","Status"]];
     Object.keys(byR).sort(function(a,b){return a-b;}).forEach(function(r){
       byR[r].sort(function(x,y){return x.i-y.i;}).forEach(function(m,idx){
         var res = result(m), lv = (!m.score && m.live && m.live.h) ? liveOf(m) : null;
@@ -756,7 +761,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       table = [["Pos","Player","Played","Won","Drawn","Lost","+/-","Average","Points"]];
       standingsAm().forEach(function(x,i){ table.push([i+1,x.name,x.p,x.w,x.d,x.l,x.diff,Math.round(x.avg*10)/10,x.pf]); });
     } else {
-      table = [["Pos","Team","Played","Won","Drawn","Lost"].concat(setsMode()?["Sets +/-"]:[]).concat(["Games +/-","Points"])];
+      table = [["Pos",SGL()?"Player":"Team","Played","Won","Drawn","Lost"].concat(setsMode()?["Sets +/-"]:[]).concat(["Games +/-","Points"])];
       standingsTeams().forEach(function(x,i){ table.push([i+1,x.name,x.p,x.w,x.d,x.l].concat(setsMode()?[x.sd]:[]).concat([x.gd,x.pts])); });
     }
     var overall = [["Format","Pos","Player","Sessions","Played","Won","Drawn","Lost","+/- (points or games)","Total","Average per match"]];
@@ -969,7 +974,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   /* ---------- render ---------- */
   var app = document.getElementById("app");
   var WATCH = /(^|[?&])watch(=|&|$)/.test(location.search);
-  var BUILD = "2026.11.26";
+  var BUILD = "2026.12.18";
   function buildLine(){
     var sb = ui.serverBuild;
     return '<div class="buildline">Padel Palz app '+BUILD+(USE_API ? ' \u00b7 sheet script '+(sb ? esc(sb) : 'older \u2013 update Code.gs') : '')+'</div>';
@@ -980,7 +985,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   function renderInner(){
     if (WATCH){ app.innerHTML = renderWatch(); keepAwake(!!(ui.modal && ui.modal.kind==="live")); return; }
     var played = S.matches.filter(function(m){return m.score;}).length, total=S.matches.length;
-    var st = statusText(), who = IND() ? "players" : "teams";
+    var st = statusText(), who = PL() ? "players" : "teams";
     var h = '<div class="wrap"><header><div><h1>'+esc(S.name||"Padel Palz")+'</h1>' +
       '<div class="sub">'+(S.started? played+' of '+total+' matches played · '+S.teams.length+' '+who+' · '+modeLabel() : 'Set up your '+who+' to get started')+'</div></div>' +
       '<div class="hdr-r"><div class="row1">'+meButton()+
@@ -1047,7 +1052,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   function viewFinish(){
     var rows = ROT() ? standingsRot() : AM() ? standingsAm() : standingsTeams(), top = rows[0], n = S.matches.filter(function(m){return m.score;}).length;
     var h = '<div class="scrim" data-act="close-bg"><div class="sheet"><div class="youare"><div class="av" style="background:var(--ball);color:#14201a">\ud83c\udfc6</div>' +
-      '<h3 style="font-size:22px">'+(top&&top.p?esc(top.name)+' win'+(IND()?'s':'')+' the night':'Every match is played')+'</h3>' +
+      '<h3 style="font-size:22px">'+(top&&top.p?esc(top.name)+' win'+(PL()?'s':'')+' the night':'Every match is played')+'</h3>' +
       '<p class="hint" style="margin:6px 0 0">All '+n+' matches are played. Finishing saves them to history and the Overall table, then clears the fixtures for next time.</p></div>';
     if (canManage() && !needPin()) h += '<div class="actions"><button class="btn" data-act="finish-go">Finish &amp; save to history</button><button class="btn ghost" data-act="close">Not yet</button></div>';
     else h += '<div class="note" style="margin-top:12px">\ud83d\udd12 <b>'+esc(orgName())+'</b> is running this session \u2013 ask them to tap Finish, or use the organiser PIN.</div>' +
@@ -1183,7 +1188,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   function overallModes(){ // formats that have results, current one first
     var have={}; H.sessions.forEach(function(ss){ have[sessMode(ss)]=1; });
     if (currentAsSession().matches.length) have[S.mode]=1;
-    return ["americano","rotating","teams"].filter(function(m){ return have[m] || m===S.mode; }).sort(function(a,b){ return (b===S.mode)-(a===S.mode); });
+    return ["americano","rotating","teams","singles"].filter(function(m){ return have[m] || m===S.mode; }).sort(function(a,b){ return (b===S.mode)-(a===S.mode); });
   }
   function overallMode(){ var ms=overallModes(); return ms.indexOf(ui.overallMode)>=0 ? ui.overallMode : ms[0]; }
   function overallRows(mode){
@@ -1342,7 +1347,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   function myModes(){
     var have={}; H.sessions.forEach(function(ss){ if (ss.matches.some(function(m){ var sd=sidesOf(m,sessMode(ss)); return sd.a.some(isMe)||sd.b.some(isMe); })) have[sessMode(ss)]=1; });
     if (S.matches.some(matchHasMe)) have[S.mode]=1;
-    var ms = ["americano","rotating","teams"].filter(function(m){ return have[m]; });
+    var ms = ["americano","rotating","teams","singles"].filter(function(m){ return have[m]; });
     return ms.length ? ms : [S.mode];
   }
   function playingSince(){
@@ -1400,7 +1405,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       var n0 = next[0];
       h += '<div class="sec-h">Today<small>'+next.length+' match'+(next.length>1?'es':'')+' to play</small></div>';
       h += '<div class="next"><div class="k">'+(n0.live?'Playing now':'Your next match')+' \u00b7 Round '+n0.m.r+' \u00b7 Court '+n0.court+'</div>' +
-        '<div class="big">'+(n0.partner?'With '+esc(n0.partner):'Your pair')+'</div><div>vs '+esc(n0.opp)+'</div>' +
+        '<div class="big">'+(SGL()?'Singles':n0.partner?'With '+esc(n0.partner):'Your pair')+'</div><div>vs '+esc(n0.opp)+'</div>' +
         '<button class="btn" data-match="'+n0.m.id+'">'+(n0.live?'Follow the score':'Score this match')+'</button></div>';
       if (next.length>1) h += '<div class="hint" style="margin:8px 2px 0">Then: '+next.slice(1,4).map(function(x){ return 'Round '+x.m.r+(x.partner?' with '+esc(x.partner):''); }).join(' \u00b7 ')+(next.length>4?' \u2026':'')+'</div>';
       var sitting = []; var rounds = {}; S.matches.forEach(function(m){ rounds[m.r]=rounds[m.r]||[]; rounds[m.r].push(m); });
@@ -1430,12 +1435,12 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       var most = parts.slice().sort(function(a,b){ return b.p-a.p || b.w-a.w; })[0];
       var nem = opps.filter(function(x){return x.l>=2;}).sort(function(a,b){ return b.l-a.l || (b.l/b.p)-(a.l/a.p); })[0];
       var fav = opps.filter(function(x){return x.w>=2 && (!nem || x.name!==nem.name);}).sort(function(a,b){ return b.w-a.w; })[0];
-      h += '<div class="sec-h">Partners &amp; rivals</div><div class="card plist">' +
+      h += '<div class="sec-h">'+(mode==="singles"?'Rivals':'Partners &amp; rivals')+'</div><div class="card plist">' +
         (best?'<div class="pr"><span class="lab">Best partner</span><span class="nm">'+esc(best.name)+'</span><span class="val">won '+best.w+' of '+best.p+'</span></div>':'') +
         (most?'<div class="pr"><span class="lab">Most played with</span><span class="nm">'+esc(most.name)+'</span><span class="val">'+most.p+' match'+(most.p>1?'es':'')+'</span></div>':'') +
         (nem?'<div class="pr"><span class="lab">Toughest opponent</span><span class="nm">'+esc(nem.name)+'</span><span class="val">beat you '+nem.l+' of '+nem.p+'</span></div>':'') +
         (fav?'<div class="pr"><span class="lab">You beat most</span><span class="nm">'+esc(fav.name)+'</span><span class="val">'+fav.w+' wins</span></div>':'') +
-        (!best&&!nem&&!fav?'<div class="hint" style="margin:0">Play a few more matches to see your best partner and rivals.</div>':'') + '</div>';
+        (!best&&!nem&&!fav?'<div class="hint" style="margin:0">'+(mode==="singles"?'Play a few more matches to see your rivals.':'Play a few more matches to see your best partner and rivals.')+'</div>':'') + '</div>';
     }
     // sessions
     if (st.sessions.length){
@@ -1503,7 +1508,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   }
   function inTodaysSession(n){
     var k=lc(n);
-    if (IND()) return S.teams.some(function(t){ return lc(t.name)===k; });
+    if (PL()) return S.teams.some(function(t){ return lc(t.name)===k; });
     return S.teams.some(function(t){ return splitPair(t.name).some(function(x){ return lc(x)===k; }); }) || (picks()||[]).some(function(x){ return lc(x)===k; });
   }
   function adminPost(body, ok){
@@ -1561,7 +1566,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       h += '<div class="hint" style="margin:8px 4px 14px">Each player scores the points their pair won in every match. Ranked by '+(byAvg?'average points per match':'total points')+', then wins, then +/−.</div>';
     } else {
       var rows2 = standingsTeams(), sets = setsMode();
-      h = '<div class="card"><table><thead><tr><th></th><th class="l">Team</th><th>P</th><th>W</th><th class="hide-sm">D</th><th>L</th>' +
+      h = '<div class="card"><table><thead><tr><th></th><th class="l">'+(SGL()?'Player':'Team')+'</th><th>P</th><th>W</th><th class="hide-sm">D</th><th>L</th>' +
         (sets?'<th>Sets</th>':'')+'<th>Games</th><th class="hide-sm">Form</th><th>Pts</th></tr></thead><tbody>';
       rows2.forEach(function(x,i){
         h += '<tr class="'+(i===0&&x.p>0?"lead":"")+(isMe(x.name)||(S.mode==="teams"&&splitPair(x.name).some(isMe))?" me":"")+'"><td class="pos"><span>'+(i+1)+'</span></td><td class="l name">'+esc(x.name)+(team(x.id)&&team(x.id).out?' <span class="hint" style="margin:0;font-weight:500">left</span>':'')+'</td>' +
@@ -1591,7 +1596,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
     }
     (S.roster||[]).forEach(add);
     H.sessions.forEach(function(ss){ (ss.players||[]).forEach(function(n){ (ss.mode==="teams"?splitPair(n):[n]).forEach(add); }); });
-    S.teams.forEach(function(t){ (IND()?[t.name]:splitPair(t.name)).forEach(add); });
+    S.teams.forEach(function(t){ (PL()?[t.name]:splitPair(t.name)).forEach(add); });
     (S.picks||[]).forEach(add);
     return out.sort(function(a,b){ return a.localeCompare(b,"en",{sensitivity:"base"}); });
   }
@@ -1606,7 +1611,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   }
   function togglePlayer(name){
     var k=lc(name);
-    if (IND()){
+    if (PL()){
       var at=-1; S.teams.forEach(function(t,i){ if(lc(t.name)===k) at=i; });
       if (at>=0) S.teams.splice(at,1); else S.teams.push({id:uid("t"), name:name});
     } else {
@@ -1629,12 +1634,12 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   }
   function isPicked(name){
     var k=lc(name);
-    if (IND()) return S.teams.some(function(t){return lc(t.name)===k;});
+    if (PL()) return S.teams.some(function(t){return lc(t.name)===k;});
     return picks().some(function(n){return lc(n)===k;});
   }
   function pickIndex(name){ var k=lc(name), p=picks(); for (var i=0;i<p.length;i++) if (lc(p[i])===k) return i; return -1; }
   function viewPlayerPicker(){
-    var am=IND(), list=knownPlayers(), edit=!!ui.rosterEdit, nSel = am ? S.teams.length : picks().length;
+    var am=PL(), list=knownPlayers(), edit=!!ui.rosterEdit, nSel = am ? S.teams.length : picks().length;
     var h = '<div><div class="phead"><label class="f" style="margin:0">'+"Who\u2019s playing?"+'</label>' +
       '<div class="acts">'+(list.length?'<button class="chip'+(edit?" on":"")+'" data-act="roster-edit">'+(edit?"Done":"Edit")+'</button>':'')+
       (am && !edit && list.length ? '<button class="chip" data-act="pick-'+(nSel===list.length?"none":"all")+'">'+(nSel===list.length?"None":"All")+'</button>' : '') +
@@ -1673,7 +1678,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       (S.org && (S.org.n||S.org.d) ? (isOrganiser() ? 'You\u2019re the organiser.' : 'Organiser: '+esc(orgName())+'.') : 'Started on another phone.') + ' ' +
       S.matches.filter(function(m){return m.score;}).length+' of '+S.matches.length+' matches played.</div></div>';
     if (!canManage()){
-      return h + '<div><label class="f">'+(ind?'Players':'Pairs')+'</label><div class="hint" style="margin:0">'+activeTeams().map(function(t){return esc(t.name);}).join(", ")+'</div></div>';
+      return h + '<div><label class="f">'+(PL()?'Players':'Pairs')+'</label><div class="hint" style="margin:0">'+activeTeams().map(function(t){return esc(t.name);}).join(", ")+'</div></div>';
     }
     if (ind){
       var draft = ui.draft || (ui.draft = activeTeams().map(function(t){ return t.name; }));
@@ -1695,14 +1700,15 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       }
       h += '</div>';
     } else {
-      h += '<div><label class="f">Pairs</label>';
+      h += '<div><label class="f">'+(SGL()?'Players':'Pairs')+'</label>';
       activeTeams().forEach(function(t){
         var armed = ui.pairOutArmed===t.id;
         h += '<div class="row"><input type="text" data-team="'+t.id+'" maxlength="40" value="'+esc(t.name)+'"><button class="chip" data-pairout="'+t.id+'" style="flex:none;'+(armed?'background:var(--loss);color:#fff;border-color:var(--loss)':'color:var(--loss)')+'">'+(armed?'Sure?':'Left')+'</button></div>';
       });
-      h += '<div class="hint">Rename a pair to bring in a substitute. Tap <b>Left</b> if a pair has gone; their unplayed matches are removed.</div>' +
-        '<label class="f" style="margin-top:12px">A late pair arrived?</label><div class="paddrow" style="margin-top:0"><input type="text" maxlength="40" data-newpair placeholder="e.g. Sam & Alex"><button class="btn" data-act="pair-add">Add</button></div>' +
-        '<div class="hint">They\u2019ll play every other pair in extra rounds.</div></div>';
+      var sg = SGL();
+      h += '<div class="hint">'+(sg?'Tap <b>Left</b> if a player has gone; their unplayed matches are removed.':'Rename a pair to bring in a substitute. Tap <b>Left</b> if a pair has gone; their unplayed matches are removed.')+'</div>' +
+        '<label class="f" style="margin-top:12px">'+(sg?'A late player arrived?':'A late pair arrived?')+'</label><div class="paddrow" style="margin-top:0"><input type="text" maxlength="40" data-newpair placeholder="'+(sg?'Their name':'e.g. Sam & Alex')+'"><button class="btn" data-act="pair-add">Add</button></div>' +
+        '<div class="hint">They\u2019ll play everyone else in extra rounds.</div></div>';
     }
     return h;
   }
@@ -1720,7 +1726,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   }
   function pairLeaves(id){
     var t = team(id); if (!t) return;
-    if (activeTeams().length<=2){ ui.notice="You need at least 2 pairs \u2013 finish the session instead."; render(); return; }
+    if (activeTeams().length<=2){ ui.notice="You need at least 2 "+(SGL()?"players":"pairs")+" \u2013 finish the session instead."; render(); return; }
     t.out = true;
     S.matches = S.matches.filter(function(m){ return m.score || (m.live && (m.live.h||m.live.ts)) || (m.a!==id && m.b!==id); });
     ui.notice = t.name+" has left \u2013 their unplayed matches are removed.";
@@ -1750,13 +1756,14 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   }
 
   function viewSetup(){
-    var dis = (readOnly || !canManage()) ? " disabled" : "", am = AM(), ind = IND(), who = ind ? "Players" : "Teams";
+    var dis = (readOnly || !canManage()) ? " disabled" : "", am = AM(), ind = IND(), who = PL() ? "Players" : "Teams";
     var h = '<div class="card stack">';
     if (!S.started && !readOnly){
       h += '<div><label class="f">Format</label><div class="seg big fmt">' +
         '<button data-mode="americano" class="'+(S.mode==="americano"?"on":"")+'">Americano<small>New partners \u00b7 rally points</small></button>' +
         '<button data-mode="rotating" class="'+(S.mode==="rotating"?"on":"")+'">Rotating pairs<small>New partners \u00b7 games &amp; sets</small></button>' +
-        '<button data-mode="teams" class="'+(S.mode==="teams"?"on":"")+'">Fixed pairs<small>Same partner \u00b7 games &amp; sets</small></button></div></div>';
+        '<button data-mode="teams" class="'+(S.mode==="teams"?"on":"")+'">Fixed pairs<small>Same partner \u00b7 games &amp; sets</small></button>' +
+        '<button data-mode="singles" class="'+(S.mode==="singles"?"on":"")+'">Singles<small>One v one \u00b7 games &amp; sets</small></button></div></div>';
     }
     h += '<div><label class="f">Event name</label><input type="text" data-field="name" maxlength="60" value="'+esc(S.name)+'"'+dis+'></div>';
     if (!S.started && !readOnly){ h += viewPlayerPicker(); }
@@ -1792,7 +1799,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
           '<button data-scoring="games" class="'+(S.scoring==="games"?"on":"")+'">Games (one set / timed)</button>' +
           '<button data-scoring="sets" class="'+(S.scoring==="sets"?"on":"")+'">Sets (best of 3)</button></div></div>';
         if (!ind) h += '<div class="grid2"><div><label class="f">Courts</label><input type="number" min="1" max="20" inputmode="numeric" data-field="courts" value="'+S.courts+'"></div>' +
-          '<div><label class="f">Play each team</label><div class="seg"><button data-double="0" class="'+(!S.double?"on":"")+'">Once</button><button data-double="1" class="'+(S.double?"on":"")+'">Twice</button></div></div></div>';
+          '<div><label class="f">'+(SGL()?'Play each player':'Play each team')+'</label><div class="seg"><button data-double="0" class="'+(!S.double?"on":"")+'">Once</button><button data-double="1" class="'+(S.double?"on":"")+'">Twice</button></div></div></div>';
       }
       h += '<div><label class="f">At 40\u201340 (deuce)</label><div class="seg">' +
         '<button data-deuce="advantage" class="'+(S.deuce!=="golden"?"on":"")+'"'+dis+'>Advantage</button>' +
@@ -1821,10 +1828,10 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
             (k<(S.courts|0)?' (You only need '+k+' court'+(k>1?"s":"")+' for '+n+' players.)':'')+'</div>';
         } else if (!ind && n>=2){
           var perRound = Math.floor(n/2), rounds = (n%2?n:n-1)*(S.double?2:1), total = n*(n-1)/2*(S.double?2:1);
-          h += '<div class="note" style="margin-bottom:10px">'+total+' matches over '+rounds+' rounds · '+perRound+' match'+(perRound>1?"es":"")+' per round'+(n%2?' · one team sits out each round':'')+'.</div>';
+          h += '<div class="note" style="margin-bottom:10px">'+total+' matches over '+rounds+' rounds · '+perRound+' match'+(perRound>1?"es":"")+' per round'+(n%2?' · one '+(SGL()?'player':'team')+' sits out each round':'')+'.</div>';
         }
         h += '<button class="btn" data-act="generate"'+(ok?"":" disabled")+'>Generate fixtures</button>';
-        if (n<min) h += '<div class="hint" style="text-align:center">'+(ind?'Pick at least 4 players.':'Pick at least 2 teams.')+'</div>';
+        if (n<min) h += '<div class="hint" style="text-align:center">'+(ind?'Pick at least 4 players.':SGL()?'Pick at least 2 players.':'Pick at least 2 teams.')+'</div>';
         else if (named!==n) h += '<div class="hint" style="text-align:center">Name everyone to continue (or remove empty rows).</div>';
         h += '</div>';
       } else {
@@ -1920,6 +1927,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
   /* ---------- fixed teams: padel scoring, point by point ---------- */
   function teamPlayers(id){
     if (Array.isArray(id)) return id.map(tname);
+    if (SGL()) return [tname(id)];
     var n = tname(id), parts = n.split(/\s*(?:&|\+|\/|,|\band\b)\s*/i).filter(function(x){return x;});
     return parts.length===2 ? parts : [n+" (1st)", n+" (2nd)"];
   }
@@ -1930,6 +1938,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
     if (lv.sp){ A=[A[1],A[0]]; B=[B[1],B[0]]; }
     var pa0={n:A[0],t:"a"}, pa1={n:A[1],t:"a"}, pb0={n:B[0],t:"b"}, pb1={n:B[1],t:"b"};
     var order = lv.st ? [pb0,pa0,pb1,pa1] : [pa0,pb0,pa1,pb1];
+    if (A.length===1 && B.length===1) order = lv.st ? [pb0,pa0] : [pa0,pb0];       // singles
     var R={sets:[],ga:0,gb:0,pa:0,pb:0,tb:false,mtb:false,gp:0,done:false,winner:null,ev:null,wa:0,wb:0};
     function won(p,o){ return p>=4 && (p-o>=2 || (golden && o===3 && p===4)); }
     function endSet(s){
@@ -1958,8 +1967,9 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       }
     }
     var k=R.pa+R.pb, idx, side;
-    if (R.tb||R.mtb){ idx = k===0 ? R.gp%4 : (R.gp + Math.floor((k+1)/2))%4; side = k===0 ? "right" : ((k-1)%2===0 ? "left" : "right"); }
-    else { idx = R.gp%4; side = k%2===0 ? "right" : "left"; }
+    var nS = order.length;
+    if (R.tb||R.mtb){ idx = k===0 ? R.gp%nS : (R.gp + Math.floor((k+1)/2))%nS; side = k===0 ? "right" : ((k-1)%2===0 ? "left" : "right"); }
+    else { idx = R.gp%nS; side = k%2===0 ? "right" : "left"; }
     R.server = order[idx]; R.side = side; R.order = order;
     R.golden = !R.tb && !R.mtb && golden && R.pa===3 && R.pb===3;
     R.deuce = !R.tb && !R.mtb && !golden && R.pa>=3 && R.pa===R.pb;
@@ -1999,7 +2009,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
     var setsLine = R.sets.length ? '<div class="k">Sets: '+R.sets.map(function(x){return x.m ? "MTB "+x.tb[0]+"\u2013"+x.tb[1] : x[0]+"\u2013"+x[1]+(x.tb?" ("+Math.min(x.tb[0],x.tb[1])+")":"");}).join(", ")+'</div>' : '';
     var mid;
     if (R.done){
-      mid = '<div class="lmid"><b>Match complete \u2013 '+esc(side(m,R.winner))+' win</b>'+setsLine+'<div class="k">Tap undo if the last point was wrong.</div></div>';
+      mid = '<div class="lmid"><b>Match complete \u2013 '+esc(side(m,R.winner))+(SGL()?' wins':' win')+'</b>'+setsLine+'<div class="k">Tap undo if the last point was wrong.</div></div>';
     } else {
       var what = R.mtb ? "Match tiebreak, first to 10" : R.tb ? "Tiebreak, first to 7" : (S.scoring==="sets" ? "Set "+(R.sets.length+1)+" \u00b7 " : "") + "Games "+R.ga+"\u2013"+R.gb + (timerOn() && S.scoring!=="sets" ? " \u00b7 play until time" : "");
       var call = R.golden ? '<div class="k"><b>Golden point</b>: the receiving pair choose which side to receive on</div>'
@@ -2010,7 +2020,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       else if (R.ev==="set") mid = '<div class="ends" style="background:var(--accent-soft);color:var(--ink)">Set to '+esc(side(m,(R.sets[R.sets.length-1][0]>R.sets[R.sets.length-1][1])?"a":"b"))+'</div>' + mid;
     }
     var pre = (k===0 && !readOnly) ? '<div class="lbar" style="grid-template-columns:1fr 1fr;margin:2px 0 4px">' +
-      '<button class="btn ghost" data-act="live-swap-team">Swap serving pair</button><button class="btn ghost" data-act="live-swap-order">Swap who serves first</button></div>' +
+      '<button class="btn ghost" data-act="live-swap-team">'+(SGL()?'Swap server':'Swap serving pair')+'</button>'+(SGL()?'':'<button class="btn ghost" data-act="live-swap-order">Swap who serves first</button>')+'</div>' +
       '<div class="hint" style="text-align:center;margin:0 0 4px">Serve order: '+R.order.map(function(o){return esc(o.n);}).join(' \u2192 ')+'</div>' : '';
     var canSave = !readOnly && !!tennisScore(R);
     return '<div class="live-wrap">' +
@@ -2238,7 +2248,8 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       '<p>There are three formats:</p><ul>' +
       '<li><b>Americano</b>: a new partner each round, and you keep every point your pair wins. The most points wins the night.</li>' +
       '<li><b>Rotating pairs</b>: a new partner each round, but matches use normal padel scoring (15\u201330\u201340, games and sets). You get your pair\u2019s win, draw or loss, and the table ranks players by league points.</li>' +
-      '<li><b>Fixed pairs</b>: the same partner all session, with normal scoring, and pairs ranked as teams.</li></ul>'],
+      '<li><b>Fixed pairs</b>: the same partner all session, with normal scoring, and pairs ranked as teams.</li>' +
+      '<li><b>Singles</b>: one against one with normal scoring; everyone plays everyone. The serve swaps between the two players each game.</li></ul>'],
     ["find","Finding your match",
       '<ul><li>Open the <b>Matches</b> tab. Matches are grouped into rounds, each showing the <b>court number</b> and both pairs.</li>' +
       '<li>If you\u2019re not playing in a round, your name appears under <b>Sitting out</b> at the top of that round.</li>' +
@@ -2434,9 +2445,9 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
     if (d.step){ setSingle(d.step,(ui.modal[d.step][0]||0)+(+d.d)); render(); return; }
     if (d.mode){
       if (d.mode!==S.mode && !S.started){
-        var people = IND() ? S.teams.map(function(x){return x.name;}) : picks().slice();
+        var people = PL() ? S.teams.map(function(x){return x.name;}) : picks().slice();
         S.mode=d.mode;
-        if (IND()){ S.teams = people.map(function(n){return {id:uid("t"), name:n};}); }
+        if (PL()){ S.teams = people.map(function(n){return {id:uid("t"), name:n};}); }
         else { S.picks = people; rebuildTeams(); }
       } else S.mode=d.mode;
       commit(); return;
@@ -2514,7 +2525,10 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
       case "draft-apply": if ((ui.draft||[]).length>=4) applyPlayers(ui.draft.slice()); break;
       case "pair-add":
         var np2=app.querySelector("[data-newpair]"), pn=np2?str(np2.value,40).replace(/\s+/g," ").trim():"";
-        if (pn){ var cap=function(x){ return x.replace(/(^|[\s\-'])([a-z])/g,function(m,a,b){return a+b.toUpperCase();}); }; var pp=splitPair(pn); pn = pp.length===2 ? cap(pp[0])+" & "+cap(pp[1]) : cap(pn); pairJoins(pn); }
+        if (pn){ var cap=function(x){ return x.replace(/(^|[\s\-'])([a-z])/g,function(m,a,b){return a+b.toUpperCase();}); }; var pp=splitPair(pn); pn = (pp.length===2 && !SGL()) ? cap(pp[0])+" & "+cap(pp[1]) : cap(pn);
+          if (SGL()){ var exS=knownPlayers().filter(function(n){return lc(n)===lc(pn);})[0]; if (exS) pn=exS; else S.roster=(S.roster||[]).concat([pn]); }
+          if (S.teams.some(function(t){ return !t.out && lc(t.name)===lc(pn); })){ ui.notice=pn+" is already playing."; render(); }
+          else pairJoins(pn); }
         break;
       case "copy-invite":
         var lk = location.origin + location.pathname.replace(/index\.html$/,"") + (TID!=="main" ? "?t="+encodeURIComponent(TID) : "");
@@ -2527,7 +2541,7 @@ body.watch .t10{color:#ff5a4f}body.watch .t10.on{opacity:.35}
         var np=app.querySelector("[data-newplayer]"); if (np && np.value.trim()){ addPlayer(np.value); ui.addingPlayer=false; commit(); }
         break;
       case "pick-all": knownPlayers().forEach(function(n){ if(!isPicked(n)) togglePlayer(n); }); commit(); break;
-      case "pick-none": if (IND()) S.teams=[]; else { S.picks=[]; rebuildTeams(); } commit(); break;
+      case "pick-none": if (PL()) S.teams=[]; else { S.picks=[]; rebuildTeams(); } commit(); break;
       case "pick-shuffle": var sp=picks(); shuffle(sp); rebuildTeams(); commit(); break;
       case "add-team": S.teams.push({id:uid("t"),name:""}); commit();
         setTimeout(function(){var ins=app.querySelectorAll("[data-team]"); if(ins.length) ins[ins.length-1].focus();},0); break;
